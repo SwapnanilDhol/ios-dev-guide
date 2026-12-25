@@ -1,0 +1,119 @@
+#!/bin/bash
+# xcb: xcodebuild behind a machine-wide build queue, with a stable build folder.
+#
+# Usage: scripts/xcb <any xcodebuild arguments>
+#        scripts/xcb --dd      print this checkout's DerivedData path
+#
+# Why: several agent sessions build on the same Mac. Overlapping xcodebuild runs
+# each take 2-3x longer, collide on build.db ("database is locked"), and
+# throwaway -derivedDataPath folders in /tmp cold-build every time and fill the disk.
+#
+# What it does:
+#   - Queues builds: one xcodebuild at a time across every repo that uses xcb
+#     (kernel file lock, released automatically if the build dies).
+#     test-without-building is not queued: for long UI test runs, use
+#     build-for-testing (queued) and then test-without-building.
+#   - Uses one DerivedData folder per checkout under ~/Library/Caches/xcb/<repo>/,
+#     so repeat builds are incremental and never touch Xcode's own DerivedData.
+#   - Shares one Swift package checkout per repo across its worktrees.
+#   - Deletes the build folders of worktrees that no longer exist.
+#   - Builds simulator targets for arm64 only on Apple Silicon. A generic simulator
+#     destination otherwise compiles every file a second time for x86_64.
+#   - Turns off the index store, which only the Xcode editor uses.
+#
+# Environment:
+#   XCB_NO_LOCK=1      skip the queue (for example inside a CI runner)
+#   XCB_ALL_ARCHS=1    keep x86_64 simulator slices
+#   XCB_CACHE_ROOT     cache location (default ~/Library/Caches/xcb)
+#
+# The script is identical in every repo; it has no project-specific settings.
+set -u
+
+self="$(cd "$(dirname "$0")" && pwd -P)/$(basename "$0")"
+checkout="$(cd "$(dirname "$0")/.." && pwd -P)"
+cache_root="${XCB_CACHE_ROOT:-$HOME/Library/Caches/xcb}"
+lock="$cache_root/build.lock"
+
+# Name the cache after the main repository, so every worktree of it shares one folder.
+common="$(git -C "$checkout" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [ -n "$common" ] && [ "$(basename "$common")" = ".git" ]; then
+  repo="$(basename "$(dirname "$common")")"
+else
+  repo="$(basename "$checkout")"
+fi
+repo_cache="$cache_root/$repo"
+dd="$repo_cache/dd-$(printf '%s' "$checkout" | /usr/bin/shasum | cut -c1-12)"
+
+if [ "${1:-}" = "--dd" ]; then
+  echo "$dd"
+  exit 0
+fi
+
+# Queries return at once and must not wait behind a build. Running already-built
+# tests compiles nothing, so a long UI test run must not hold the queue either.
+needs_lock=1
+has_dd=0
+has_spm=0
+has_index=0
+has_archs=0
+sim_dest=0
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "-destination" ]; then
+    case "$a" in
+      *arch=x86_64*) ;;
+      *Simulator*) sim_dest=1 ;;
+    esac
+  fi
+  prev="$a"
+  case "$a" in
+    -list|-version|-showsdks|-showBuildSettings|-showdestinations|-showTestPlans|-help|-usage|-license|-checkFirstLaunchStatus|test-without-building)
+      needs_lock=0 ;;
+    -derivedDataPath) has_dd=1 ;;
+    -clonedSourcePackagesDirPath) has_spm=1 ;;
+    COMPILER_INDEX_STORE_ENABLE=*) has_index=1 ;;
+    ARCHS=*|EXCLUDED_ARCHS=*|ONLY_ACTIVE_ARCH=*) has_archs=1 ;;
+  esac
+done
+
+if [ "$needs_lock" = 1 ] && [ -z "${XCB_NO_LOCK:-}" ] && [ -z "${XCB_HOLDING_LOCK:-}" ]; then
+  mkdir -p "$cache_root"
+  if ! /usr/bin/lockf -s -t 0 "$lock" /usr/bin/true; then
+    echo "xcb: another build is running ($(cat "$lock.holder" 2>/dev/null || echo unknown)); queued behind it" >&2
+  fi
+  XCB_HOLDING_LOCK=1 XCB_QUEUED_AT=$(date +%s) exec /usr/bin/lockf -k "$lock" "$self" "$@"
+fi
+
+extra=()
+if [ "$has_dd" = 0 ]; then
+  mkdir -p "$dd"
+  printf '%s\n' "$checkout" > "$dd/.xcb-source"
+  extra+=(-derivedDataPath "$dd")
+  # Drop build folders whose checkout is gone (removed worktrees).
+  for marker in "$repo_cache"/dd-*/.xcb-source; do
+    [ -f "$marker" ] || continue
+    src="$(cat "$marker")"
+    if [ -n "$src" ] && [ ! -d "$src" ]; then
+      stale="$(dirname "$marker")"
+      case "$stale" in "$repo_cache"/dd-*) rm -rf "$stale" ;; esac
+    fi
+  done
+fi
+if [ "$has_spm" = 0 ]; then
+  extra+=(-clonedSourcePackagesDirPath "$repo_cache/SourcePackages")
+fi
+if [ "$has_index" = 0 ]; then
+  extra+=(COMPILER_INDEX_STORE_ENABLE=NO)
+fi
+if [ "$sim_dest" = 1 ] && [ "$has_archs" = 0 ] && [ -z "${XCB_ALL_ARCHS:-}" ] && [ "$(uname -m)" = "arm64" ]; then
+  extra+=(EXCLUDED_ARCHS=x86_64)
+fi
+
+if [ -n "${XCB_HOLDING_LOCK:-}" ] && [ -n "${XCB_QUEUED_AT:-}" ]; then
+  waited=$(( $(date +%s) - XCB_QUEUED_AT ))
+  [ "$waited" -ge 2 ] && echo "xcb: waited ${waited}s in the build queue" >&2
+  echo "$repo (pid $$, since $(date +%H:%M:%S))" > "$lock.holder"
+  unset XCB_QUEUED_AT
+fi
+
+xcodebuild "$@" ${extra[@]+"${extra[@]}"}

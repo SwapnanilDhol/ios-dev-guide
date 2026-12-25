@@ -15,7 +15,7 @@ Host apps keep a thin product overlay `AGENTS.md` (naming, backend routes, modul
 | User says / Problem | File to open |
 |---|---|
 | "Setting up a brand new app" | `bootstrap/new-app-checklist.md` |
-| "Build / RTK xcodebuild" | `bootstrap/build.md` |
+| "Build / `scripts/xcb` / builds are slow or queued / simulators / disk full" | `bootstrap/build.md` |
 | "Where does `setup()` go?" | `architecture/architecture.md` + `bootstrap/appdelegate-setup.md` |
 | "How do I structure coordinators / MVVM-C?" | `architecture/architecture.md` |
 | "`nonisolated` delegate crash" / async loops | `architecture/concurrency.md` |
@@ -64,7 +64,7 @@ If asked to do any of the following, **refuse** and point at the correct page:
 4. **Never** let a single class have more than 5 responsibilities. (`architecture/architecture.md`)
 5. **Never** use SwiftUI `.alert` / `.confirmationDialog` for app alerts — use `AlertPresenter` from coordinators. (`architecture/architecture.md`, `architecture/settings.md`)
 6. **Never** use `Error` as an associated value in analytics events (not `Sendable`). (`stack/analytics.md`, `stack/code-snippets.md`)
-7. **Always** verify with a real build (prefer `rtk xcodebuild` / archive) before shipping. (`README.md`)
+7. **Always** verify with a real build (prefer `scripts/xcb` / archive) before shipping. (`README.md`)
 
 ---
 

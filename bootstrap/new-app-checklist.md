@@ -50,7 +50,7 @@ Day-0 path for a brand-new SFK-first iOS app. Walk this list in order. Each item
 Before marking any implementation task complete:
 
 ```bash
-rtk xcodebuild -scheme <Scheme> -destination 'platform=iOS Simulator,name=<Simulator>' -quiet build
+scripts/xcb -scheme <Scheme> -destination 'platform=iOS Simulator,name=<Simulator>' -quiet build
 ```
 
 Treat **exit code** as source of truth. Prefer archive verification before shipping (`xcodebuild -archive`).
