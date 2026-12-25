@@ -38,7 +38,7 @@ Check `SwapFoundationKit/Docs/capabilities.yaml` → `use_sfk_directly` / `wrap_
 ## Build gate
 
 ```bash
-rtk xcodebuild -scheme <Scheme> -destination 'platform=iOS Simulator,name=<Simulator>' -quiet build
+scripts/xcb -scheme <Scheme> -destination 'platform=iOS Simulator,name=<Simulator>' -quiet build
 ```
 
 Treat exit code as source of truth. Code is not done until it compiles. Prefer archive verification before shipping.
