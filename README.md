@@ -135,7 +135,7 @@ All analytics events live in one enum. Never log directly to Firebase from views
 Test Release with `xcodebuild -archive` before shipping. Prefer:
 
 ```bash
-rtk xcodebuild -scheme <Scheme> -destination 'platform=iOS Simulator,name=<Simulator>' -quiet build
+scripts/xcb -scheme <Scheme> -destination 'platform=iOS Simulator,name=<Simulator>' -quiet build
 ```
 
 Treat exit code as source of truth.

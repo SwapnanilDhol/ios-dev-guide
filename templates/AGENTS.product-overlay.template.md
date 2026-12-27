@@ -22,7 +22,7 @@ See `Docs/architecture.md` and `Docs/modules/`. Update module docs when refactor
 ## Build
 
 ```bash
-rtk xcodebuild -scheme <Scheme> -destination 'platform=iOS Simulator,name=<Simulator>' -quiet build
+scripts/xcb -scheme <Scheme> -destination 'platform=iOS Simulator,name=<Simulator>' -quiet build
 ```
 
 Treat exit code as source of truth. Do not mark tasks complete until the app compiles.

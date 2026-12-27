@@ -71,6 +71,11 @@ copy_if_missing \
   "$GUIDE_DIR/templates/Docs/modules/_MODULE.template.md" \
   "$ABS_TARGET/Docs/modules/_MODULE.template.md"
 
+# Build wrapper: queues xcodebuild across agent sessions (see bootstrap/build.md)
+mkdir -p "$ABS_TARGET/scripts"
+copy_if_missing "$GUIDE_DIR/scripts/xcb" "$ABS_TARGET/scripts/xcb"
+chmod +x "$ABS_TARGET/scripts/xcb"
+
 if [ "$LINK" -eq 1 ]; then
   "$GUIDE_DIR/scripts/link-guide.sh" "$ABS_TARGET" || true
 fi
