@@ -11,8 +11,8 @@
 # What it does:
 #   - Queues builds: one xcodebuild at a time across every repo that uses xcb
 #     (kernel file lock, released automatically if the build dies).
-#     test-without-building is not queued: for long UI test runs, use
-#     build-for-testing (queued) and then test-without-building.
+#     Queries, -exportArchive and test-without-building are not queued. For long UI
+#     test runs, use build-for-testing (queued) and then test-without-building.
 #   - Uses one DerivedData folder per checkout under ~/Library/Caches/xcb/<repo>/,
 #     so repeat builds are incremental and never touch Xcode's own DerivedData.
 #   - Shares one Swift package checkout per repo across its worktrees.
@@ -56,6 +56,7 @@ has_dd=0
 has_spm=0
 has_index=0
 has_archs=0
+has_scheme=0
 sim_dest=0
 prev=""
 for a in "$@"; do
@@ -67,7 +68,10 @@ for a in "$@"; do
   fi
   prev="$a"
   case "$a" in
-    -list|-version|-showsdks|-showBuildSettings|-showdestinations|-showTestPlans|-help|-usage|-license|-checkFirstLaunchStatus|test-without-building)
+    -scheme|-xctestrun|-testProductsPath) has_scheme=1 ;;
+  esac
+  case "$a" in
+    -list|-version|-showsdks|-showBuildSettings|-showdestinations|-showTestPlans|-help|-usage|-license|-checkFirstLaunchStatus|-exportArchive|test-without-building)
       needs_lock=0 ;;
     -derivedDataPath) has_dd=1 ;;
     -clonedSourcePackagesDirPath) has_spm=1 ;;
@@ -78,13 +82,20 @@ done
 
 if [ "$needs_lock" = 1 ] && [ -z "${XCB_NO_LOCK:-}" ] && [ -z "${XCB_HOLDING_LOCK:-}" ]; then
   mkdir -p "$cache_root"
-  if ! /usr/bin/lockf -s -t 0 "$lock" /usr/bin/true; then
+  # -k matters here too: without it this probe deletes the lock file another build may
+  # already be waiting on, and two builds then run at once.
+  if ! /usr/bin/lockf -k -s -t 0 "$lock" /usr/bin/true; then
     echo "xcb: another build is running ($(cat "$lock.holder" 2>/dev/null || echo unknown)); queued behind it" >&2
   fi
   XCB_HOLDING_LOCK=1 XCB_QUEUED_AT=$(date +%s) exec /usr/bin/lockf -k "$lock" "$self" "$@"
 fi
 
 extra=()
+# xcodebuild refuses -derivedDataPath without one of these, so -list, -exportArchive and
+# -target builds get none of the extra settings.
+if [ "$has_scheme" = 0 ]; then
+  has_dd=1; has_spm=1; has_index=1; has_archs=1
+fi
 if [ "$has_dd" = 0 ]; then
   mkdir -p "$dd"
   printf '%s\n' "$checkout" > "$dd/.xcb-source"
